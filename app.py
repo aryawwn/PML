@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import streamlit as st
+from sklearn.decomposition import PCA
 
 st.set_page_config(
     page_title="Clustering Aktivitas Belajar Mahasiswa",
@@ -67,6 +68,10 @@ PRESETS = {
 
 
 @st.cache_resource
+def _load_artifact_cached(mtime: float):
+    return joblib.load(MODEL_PATH)
+
+
 def load_artifact():
     if not os.path.exists(MODEL_PATH):
         st.error(
@@ -74,7 +79,7 @@ def load_artifact():
             "Jalankan `train_model.py` terlebih dahulu untuk membuat file model."
         )
         st.stop()
-    return joblib.load(MODEL_PATH)
+    return _load_artifact_cached(os.path.getmtime(MODEL_PATH))
 
 
 def predict_df(df_in: pd.DataFrame, artifact: dict):
@@ -111,24 +116,47 @@ CLUSTER_COLORS = ["#d62728", "#ff7f0e", "#4C78A8", "#2ca02c"]
 
 def plot_cluster_pca(artifact: dict, X_scaled: np.ndarray, clusters: np.ndarray, is_single: bool = True):
     """Membuat grafik sebaran cluster pada ruang PCA 2D beserta posisi data input."""
-    pca = artifact["pca"]
-    sample_coords = artifact["pca_sample_coords"]
-    sample_clusters = artifact["pca_sample_clusters"]
-    centers_pca = artifact["centers_pca"]
+    has_full_pca = all(
+        k in artifact for k in ("pca", "pca_sample_coords", "pca_sample_clusters", "centers_pca")
+    )
+
+    if has_full_pca:
+        pca = artifact["pca"]
+        sample_coords = artifact["pca_sample_coords"]
+        sample_clusters = artifact["pca_sample_clusters"]
+        centers_pca = artifact["centers_pca"]
+    else:
+        # Fallback jika kmeans_model.pkl versi lama belum berisi data PCA
+        pca = PCA(n_components=2, random_state=42)
+        centers_pca = pca.fit_transform(artifact["centers_sorted_std"])
+        sample_coords = None
+        sample_clusters = None
+
     user_coords = pca.transform(X_scaled)
 
     fig, ax = plt.subplots(figsize=(7.5, 4.8))
 
-    for i in range(4):
-        mask = sample_clusters == i
-        ax.scatter(
-            sample_coords[mask, 0],
-            sample_coords[mask, 1],
-            s=14,
-            alpha=0.28,
-            color=CLUSTER_COLORS[i],
-            label=f"C{i} {CLUSTER_INFO[i]['short']}",
-        )
+    if sample_coords is not None:
+        for i in range(4):
+            mask = sample_clusters == i
+            ax.scatter(
+                sample_coords[mask, 0],
+                sample_coords[mask, 1],
+                s=14,
+                alpha=0.28,
+                color=CLUSTER_COLORS[i],
+                label=f"C{i} {CLUSTER_INFO[i]['short']}",
+            )
+    else:
+        for i in range(4):
+            ax.scatter(
+                centers_pca[i, 0],
+                centers_pca[i, 1],
+                s=180,
+                alpha=0.45,
+                color=CLUSTER_COLORS[i],
+                label=f"C{i} {CLUSTER_INFO[i]['short']}",
+            )
 
     ax.scatter(
         centers_pca[:, 0],
