@@ -9,6 +9,7 @@ import numpy as np
 import pandas as pd
 from sklearn.preprocessing import StandardScaler
 from sklearn.cluster import KMeans
+from sklearn.decomposition import PCA
 
 RANDOM_STATE = 42
 K_FINAL = 4
@@ -131,15 +132,27 @@ def main():
     )
     profil_raw["persen"] = (profil_raw["jumlah"] / len(df) * 100).round(1)
 
+    # PCA 2D untuk visualisasi posisi cluster di aplikasi
+    pca = PCA(n_components=2, random_state=RANDOM_STATE)
+    Z = pca.fit_transform(X)
+    rng = np.random.RandomState(RANDOM_STATE)
+    sample_idx = rng.choice(len(X), size=min(2500, len(X)), replace=False)
+
+    centers_sorted_std = model.cluster_centers_[urutan]
+
     artifact = {
         "scaler": scaler,
         "model": model,
+        "pca": pca,
         "features": FITUR,
         "peta_label": peta_label,
         "urutan": [int(i) for i in urutan],
         "cluster_names": NAMA_KELOMPOK,
         "cluster_profiles": profil_raw.to_dict(orient="index"),
-        "centers_sorted_std": model.cluster_centers_[urutan],
+        "centers_sorted_std": centers_sorted_std,
+        "centers_pca": pca.transform(centers_sorted_std),
+        "pca_sample_coords": Z[sample_idx].astype(np.float32),
+        "pca_sample_clusters": df["cluster"].values[sample_idx].astype(np.int8),
     }
 
     joblib.dump(artifact, OUTPUT_MODEL)

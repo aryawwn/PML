@@ -2,6 +2,7 @@ import os
 import joblib
 import numpy as np
 import pandas as pd
+import matplotlib.pyplot as plt
 import streamlit as st
 
 st.set_page_config(
@@ -102,7 +103,105 @@ def predict_df(df_in: pd.DataFrame, artifact: dict):
     # Jarak Euclidean di ruang standar ke masing-masing centroid (C0..C3)
     distances = np.linalg.norm(X_scaled[:, None, :] - centers_sorted[None, :, :], axis=2)
 
-    return clusters, names, rekom, distances
+    return clusters, names, rekom, distances, X_scaled
+
+
+CLUSTER_COLORS = ["#d62728", "#ff7f0e", "#4C78A8", "#2ca02c"]
+
+
+def plot_cluster_pca(artifact: dict, X_scaled: np.ndarray, clusters: np.ndarray, is_single: bool = True):
+    """Membuat grafik sebaran cluster pada ruang PCA 2D beserta posisi data input."""
+    pca = artifact["pca"]
+    sample_coords = artifact["pca_sample_coords"]
+    sample_clusters = artifact["pca_sample_clusters"]
+    centers_pca = artifact["centers_pca"]
+    user_coords = pca.transform(X_scaled)
+
+    fig, ax = plt.subplots(figsize=(7.5, 4.8))
+
+    for i in range(4):
+        mask = sample_clusters == i
+        ax.scatter(
+            sample_coords[mask, 0],
+            sample_coords[mask, 1],
+            s=14,
+            alpha=0.28,
+            color=CLUSTER_COLORS[i],
+            label=f"C{i} {CLUSTER_INFO[i]['short']}",
+        )
+
+    ax.scatter(
+        centers_pca[:, 0],
+        centers_pca[:, 1],
+        marker="X",
+        s=180,
+        c="#111111",
+        edgecolors="white",
+        linewidths=1.2,
+        zorder=5,
+        label="Centroid",
+    )
+
+    if is_single:
+        c_id = int(clusters[0])
+        ax.scatter(
+            user_coords[0, 0],
+            user_coords[0, 1],
+            marker="*",
+            s=360,
+            c=CLUSTER_COLORS[c_id],
+            edgecolors="black",
+            linewidths=1.5,
+            zorder=6,
+            label=f"Input Mahasiswa (C{c_id})",
+        )
+    else:
+        ax.scatter(
+            user_coords[:, 0],
+            user_coords[:, 1],
+            marker="o",
+            s=55,
+            c=[CLUSTER_COLORS[int(c)] for c in clusters],
+            edgecolors="black",
+            linewidths=0.9,
+            zorder=6,
+            label="Data CSV Upload",
+        )
+
+    var_ratio = pca.explained_variance_ratio_ * 100
+    ax.set_xlabel(f"PC1 ({var_ratio[0]:.1f}% varians)")
+    ax.set_ylabel(f"PC2 ({var_ratio[1]:.1f}% varians)")
+    ax.set_title("Peta Cluster Aktivitas Belajar (PCA 2D)")
+    ax.grid(True, linestyle="--", alpha=0.3)
+    ax.legend(fontsize=8, loc="upper left", frameon=True)
+    plt.tight_layout()
+    return fig
+
+
+def plot_cluster_distribution(clusters: np.ndarray):
+    """Membuat grafik batang jumlah mahasiswa per cluster untuk hasil batch."""
+    counts = pd.Series(clusters).value_counts()
+    labels = [f"C{i}\n{CLUSTER_INFO[i]['short']}" for i in range(4)]
+    values = [int(counts.get(i, 0)) for i in range(4)]
+
+    fig, ax = plt.subplots(figsize=(5.5, 4.8))
+    bars = ax.bar(labels, values, color=CLUSTER_COLORS)
+    for bar, val in zip(bars, values):
+        ax.text(
+            bar.get_x() + bar.get_width() / 2,
+            val,
+            f"{val:,}",
+            ha="center",
+            va="bottom",
+            fontsize=10,
+            fontweight="bold",
+        )
+    ax.set_ylabel("Jumlah Mahasiswa")
+    ax.set_title("Distribusi Cluster Hasil Upload")
+    ax.set_ylim(0, max(values) * 1.18 if max(values) > 0 else 1)
+    ax.grid(axis="y", linestyle="--", alpha=0.3)
+    plt.tight_layout()
+    return fig
 
 
 def render_banner(cluster_id: int, label_text: str):
@@ -226,7 +325,7 @@ def main():
                     }
                 ]
             )
-            clusters, names, _, distances = predict_df(df_one, artifact)
+            clusters, names, _, distances, X_scaled = predict_df(df_one, artifact)
             c_id = int(clusters[0])
             c_name = names[0]
 
@@ -236,6 +335,11 @@ def main():
 
             st.markdown(f"**Karakteristik Kelompok:** {CLUSTER_INFO[c_id]['ciri']}")
             st.markdown(f"**Rekomendasi Tindakan:** {CLUSTER_INFO[c_id]['rekomendasi']}")
+
+            st.markdown("**Posisi Mahasiswa pada Grafik Cluster:**")
+            fig_pca = plot_cluster_pca(artifact, X_scaled, clusters, is_single=True)
+            st.pyplot(fig_pca, use_container_width=True)
+            plt.close(fig_pca)
 
             # Perbandingan input dengan rata-rata cluster terpilih
             prof = cluster_profiles[c_id]
@@ -311,7 +415,7 @@ def main():
                 else:
                     df_clean = df_upload.copy()
 
-                clusters, names, rekom, _ = predict_df(df_clean, artifact)
+                clusters, names, rekom, _, X_scaled = predict_df(df_clean, artifact)
                 df_result = df_upload.copy()
                 df_result["cluster"] = clusters
                 df_result["kelompok"] = names
@@ -324,6 +428,16 @@ def main():
                 metric_cols = st.columns(4)
                 for i, col in enumerate(metric_cols):
                     col.metric(f"C{i} {CLUSTER_INFO[i]['short']}", int(counts.get(i, 0)))
+
+                gcol1, gcol2 = st.columns([1, 1.35])
+                with gcol1:
+                    fig_bar = plot_cluster_distribution(clusters)
+                    st.pyplot(fig_bar, use_container_width=True)
+                    plt.close(fig_bar)
+                with gcol2:
+                    fig_pca_batch = plot_cluster_pca(artifact, X_scaled, clusters, is_single=False)
+                    st.pyplot(fig_pca_batch, use_container_width=True)
+                    plt.close(fig_pca_batch)
 
                 st.dataframe(df_result, use_container_width=True, hide_index=True)
 
