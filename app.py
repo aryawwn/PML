@@ -8,7 +8,6 @@ from sklearn.decomposition import PCA
 
 st.set_page_config(
     page_title="Clustering Aktivitas Belajar Mahasiswa",
-    page_icon="🎓",
     layout="centered",
 )
 
@@ -250,7 +249,7 @@ def main():
     cluster_names = artifact["cluster_names"]
     cluster_profiles = artifact["cluster_profiles"]
 
-    st.title("🎓 Prediksi Cluster Aktivitas Belajar Mahasiswa")
+    st.title("Prediksi Cluster Aktivitas Belajar Mahasiswa")
     st.caption(
         "Model K-Means (k = 4) untuk mengelompokkan aktivitas belajar mahasiswa berdasarkan "
         "akses LMS, hari aktif, rasio tugas, dan kehadiran mingguan."
